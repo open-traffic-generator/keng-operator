@@ -920,6 +920,8 @@ func (r *IxiaTGReconciler) deployController(ctx context.Context, podMap *map[str
 		Spec: corev1.PodSpec{
 			Containers:                    containers,
 			TerminationGracePeriodSeconds: pointer.Int64(TERMINATION_TIMEOUT_SEC),
+			// No <SVC>_SERVICE_HOST / <SVC>_PORT_* env vars for every Service in the namespace (see podForIxia).
+			EnableServiceLinks: pointer.Bool(false),
 		},
 	}
 	if isOtgCtrl {
@@ -1006,6 +1008,12 @@ func (r *IxiaTGReconciler) podForIxia(ctx context.Context, podName string, intfL
 			InitContainers:                initContainers,
 			Containers:                    r.containersForIxia(podName, intfList, ixia),
 			TerminationGracePeriodSeconds: pointer.Int64(TERMINATION_TIMEOUT_SEC),
+			// Kubelet would inject 3 + 5 x ports env vars for EVERY Service in the namespace into every container.
+			// At 429 Services that is ~17k vars / ~910 KB: shell startup in the protocol engine takes > 1 s (crash loop
+			// seen in the field), and at ~870 Services exec fails with E2BIG so no container can start. Nothing in the
+			// pod uses them: the controller reaches the engines by Service DNS name (location map). KUBERNETES_SERVICE_*
+			// is still injected.
+			EnableServiceLinks: pointer.Bool(false),
 		},
 	}
 	err := r.Create(ctx, pod)
